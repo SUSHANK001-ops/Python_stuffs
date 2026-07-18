@@ -169,15 +169,15 @@ def draw_tulip_head(frame, cx, cy, petal_w, petal_h, bloom, hand_idx):
 
 
 def draw_hand_points(frame, landmarks, frame_w, frame_h):
-    """Draw hand landmarks as circles and connect key points."""
+    """Draw hand landmarks as a blue skeleton with visible joint points."""
     if not landmarks:
         return
 
     for lm in landmarks:
         x = int(lm.x * frame_w)
         y = int(lm.y * frame_h)
-        cv2.circle(frame, (x, y), 4, (255, 255, 255), -1)
-        cv2.circle(frame, (x, y), 6, (80, 80, 220), 1)
+        cv2.circle(frame, (x, y), 5, (235, 235, 255), -1, cv2.LINE_AA)
+        cv2.circle(frame, (x, y), 8, (220, 140, 70), 1, cv2.LINE_AA)
 
     connections = [
         (0, 1), (1, 2), (2, 3), (3, 4),
@@ -185,7 +185,7 @@ def draw_hand_points(frame, landmarks, frame_w, frame_h):
         (5, 9), (9, 10), (10, 11), (11, 12),
         (9, 13), (13, 14), (14, 15), (15, 16),
         (13, 17), (17, 18), (18, 19), (19, 20),
-        (0, 17)
+        (0, 17),
     ]
     for a, b in connections:
         p1 = landmarks[a]
@@ -194,7 +194,13 @@ def draw_hand_points(frame, landmarks, frame_w, frame_h):
         y1 = int(p1.y * frame_h)
         x2 = int(p2.x * frame_w)
         y2 = int(p2.y * frame_h)
-        cv2.line(frame, (x1, y1), (x2, y2), (220, 220, 220), 1)
+        cv2.line(frame, (x1, y1), (x2, y2), (255, 150, 70), 1, cv2.LINE_AA)
+
+    for tip_id in [4, 8, 12, 16, 20]:
+        tip = landmarks[tip_id]
+        x = int(tip.x * frame_w)
+        y = int(tip.y * frame_h)
+        cv2.circle(frame, (x, y), 10, (255, 220, 140), 1, cv2.LINE_AA)
 
 
 def draw_tulip(frame, wrist_x, wrist_y, grow, bloom, hand_idx, frame_h):
@@ -202,24 +208,28 @@ def draw_tulip(frame, wrist_x, wrist_y, grow, bloom, hand_idx, frame_h):
     if grow < 0.05:
         return
 
-    # Stem
-    stem_max  = int(frame_h * 0.45)
-    stem_len  = int(stem_max * grow)
-    base_x    = wrist_x
-    base_y    = min(wrist_y + 20, frame_h - 10)
-    tip_x     = base_x
-    tip_y     = base_y - stem_len
+    pink_outer = (65, 35, 185)
+    pink_mid = (105, 65, 215)
+    pink_light = (170, 115, 240)
+    pink_edge = (45, 20, 135)
+
+    stem_max = int(frame_h * 0.45)
+    stem_len = int(stem_max * grow)
+    base_x = wrist_x
+    base_y = min(wrist_y + 20, frame_h - 10)
+    tip_x = base_x
+    tip_y = base_y - stem_len
 
     draw_stem(frame, base_x, base_y, tip_x, tip_y, thickness=5)
 
     # Leaves appear once stem is ~40% grown
     if grow > 0.4:
         leaf_progress = (grow - 0.4) / 0.6
-        leaf_y   = base_y - int(stem_len * 0.45)
+        leaf_y = base_y - int(stem_len * 0.45)
         leaf_size = int(50 * leaf_progress)
         if leaf_size > 4:
-            draw_leaf(frame, base_x, leaf_y, -1, leaf_size)   # left leaf
-            draw_leaf(frame, base_x, leaf_y,  1, leaf_size)   # right leaf
+            draw_leaf(frame, base_x, leaf_y, -1, leaf_size)
+            draw_leaf(frame, base_x, leaf_y, 1, leaf_size)
 
     # Flower head appears once stem is ~70% grown
     if grow > 0.7:
@@ -229,23 +239,32 @@ def draw_tulip(frame, wrist_x, wrist_y, grow, bloom, hand_idx, frame_h):
         petal_w = int(18 + 40 * bloom_progress)
         petal_h = int(30 + 30 * bloom_progress)
 
-        if petal_w > 6:
-            draw_tulip_head(frame, tip_x, tip_y, petal_w, petal_h, bloom_progress, hand_idx)
+        if bloom_progress < 0.28:
+            bud_h = int(petal_h * 0.92)
+            bud_w = int(petal_w * 0.64)
+            cv2.ellipse(frame, (tip_x, tip_y + 2), (max(7, bud_w // 2), max(12, bud_h // 2)), 0, 0, 360, pink_mid, -1)
+            draw_petal(frame, tip_x - bud_w // 7, tip_y + 1, int(bud_h * 0.90), int(bud_w * 0.80), -98, pink_outer, tip_curve=0.12)
+            draw_petal(frame, tip_x + bud_w // 8, tip_y + 1, int(bud_h * 0.94), int(bud_w * 0.78), -82, pink_light, tip_curve=0.12)
+            draw_petal(frame, tip_x, tip_y - 1, int(bud_h * 0.96), int(bud_w * 0.88), -90, pink_mid, tip_curve=0.10)
+            cv2.ellipse(frame, (tip_x, tip_y + 1), (max(7, bud_w // 2), max(12, bud_h // 2)), 0, 0, 360, pink_edge, 2)
+            cv2.line(frame, (tip_x - bud_w // 10, tip_y - bud_h // 7), (tip_x, tip_y - bud_h // 2), pink_light, 2, cv2.LINE_AA)
+            cv2.line(frame, (tip_x + bud_w // 11, tip_y - bud_h // 8), (tip_x, tip_y - bud_h // 2), pink_light, 2, cv2.LINE_AA)
+        else:
+            open_t = (bloom_progress - 0.28) / 0.72
+            open_t = max(0.0, min(open_t, 1.0))
 
-    # HUD values (like in the original video)
-    label_x = base_x + 15
-    cv2.putText(frame, f"Grow:  {grow:.2f}",  (label_x, wrist_y - 30),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.55, (180, 230, 180), 1, cv2.LINE_AA)
-    cv2.putText(frame, f"Bloom: {bloom:.2f}", (label_x, wrist_y - 10),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.55, (180, 180, 230), 1, cv2.LINE_AA)
+            outer_length = int(petal_h * (0.98 + 0.18 * open_t))
+            outer_width = int(petal_w * (0.86 + 0.06 * open_t))
 
-
-# ─── Smooth Value Helper ─────────────────────────────────────────────────────
-
-class Smoother:
-    def __init__(self, alpha=0.25):
-        self.alpha = alpha
-        self.val   = 0.0
+            draw_petal(frame, tip_x, tip_y, int(outer_length * 0.98), int(outer_width * 0.80), -90, pink_edge, tip_curve=0.16)
+            side_angle = 8 + 14 * open_t
+            draw_petal(frame, tip_x - int(outer_width * 0.08), tip_y + int(outer_length * 0.04), int(outer_length * 0.96), int(outer_width * 0.86), -103 + side_angle, pink_mid, tip_curve=0.17)
+            draw_petal(frame, tip_x + int(outer_width * 0.07), tip_y + int(outer_length * 0.04), int(outer_length * 0.96), int(outer_width * 0.86), -77 - side_angle, pink_outer, tip_curve=0.17)
+            front_open = 0.06 + 0.05 * open_t
+            draw_petal(frame, tip_x, tip_y + int(outer_length * 0.03), int(outer_length * 1.00), int(outer_width * 0.92), -90, pink_light, tip_curve=front_open)
+            draw_petal(frame, tip_x + int(outer_width * 0.01), tip_y - int(outer_length * 0.12), int(outer_length * 0.68), int(outer_width * 0.58), -90 - (4 + 10 * open_t), pink_light, tip_curve=0.12)
+            cv2.ellipse(frame, (tip_x, tip_y + int(outer_length * 0.08)), (max(5, petal_w // 8), max(7, petal_h // 12)), 0, 0, 360, (135, 85, 195), -1)
+            cv2.circle(frame, (tip_x, tip_y + int(outer_length * 0.13)), max(3, petal_w // 10), (85, 35, 120), -1)
 
     def update(self, new_val):
         self.val = self.val * (1 - self.alpha) + new_val * self.alpha
