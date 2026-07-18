@@ -90,43 +90,82 @@ def draw_leaf(frame, base_x, base_y, direction, size):
     cv2.fillPoly(frame, [leaf_pts], (35, 170, 35))
 
 
+def draw_petal(frame, cx, cy, length, width, angle_deg, color, tip_curve=0.22):
+    """Draw one tulip petal with a softer, curved outline."""
+    angle = math.radians(angle_deg)
+    perp = angle + math.pi / 2
+
+    base_left = (cx + math.cos(perp) * width * 0.45, cy + math.sin(perp) * width * 0.45)
+    base_right = (cx - math.cos(perp) * width * 0.45, cy - math.sin(perp) * width * 0.45)
+    tip = (cx + math.cos(angle) * length, cy + math.sin(angle) * length)
+
+    def curve_point(t, side_sign):
+        tip_bias = 1.0 - abs(2.0 * t - 1.0)
+        curve = tip_curve * width * math.sin(math.pi * t)
+        spread = width * (0.47 - 0.10 * t)
+        x = cx + math.cos(angle) * (length * t) + math.cos(perp) * side_sign * (spread + curve * 0.35 * tip_bias)
+        y = cy + math.sin(angle) * (length * t) + math.sin(perp) * side_sign * (spread + curve * 0.35 * tip_bias)
+        if t > 0.72:
+            droop = (t - 0.72) / 0.28
+            x -= math.cos(angle) * length * 0.07 * droop
+            y += math.sin(perp) * side_sign * width * 0.05 * droop
+        return (int(x), int(y))
+
+    left_side = [curve_point(t, 1) for t in np.linspace(0, 1, 8)]
+    right_side = [curve_point(t, -1) for t in np.linspace(1, 0, 8)]
+    pts = np.array([base_left] + left_side[1:-1] + [tip] + right_side[1:-1] + [base_right], np.int32)
+    cv2.fillPoly(frame, [pts], color)
+    cv2.polylines(frame, [pts], True, tuple(max(0, c - 35) for c in color), 1, cv2.LINE_AA)
+
+
 def draw_tulip_head(frame, cx, cy, petal_w, petal_h, bloom, hand_idx):
     """
-    Draw a tulip: 6 petals in two rings.
-    Tulip petals are elongated and cup-shaped.
+    Draw a tulip that stays closed when bloom is low and opens gradually.
     """
-    # Colour themes per hand: red-pink for left, orange-yellow for right
-    outer_colors = [
-        (30,  30, 200),   # hand 0: deep red (BGR)
-        (10, 100, 220),   # hand 1: orange-red
-    ]
-    inner_colors = [
-        (80,  60, 240),   # hand 0: lighter red-pink
-        (20, 180, 255),   # hand 1: lighter orange
-    ]
-    oc = outer_colors[hand_idx % 2]
-    ic = inner_colors[hand_idx % 2]
+    pink_outer = (70, 45, 200)
+    pink_mid = (110, 75, 220)
+    pink_light = (165, 120, 240)
+    pink_edge = (45, 20, 150)
+    green = (35, 165, 35)
 
-    # Outer 3 petals
-    for angle in [0, 120, 240]:
-        rad = math.radians(angle - 90)
-        ox = int(cx + petal_w * 0.45 * math.cos(rad))
-        oy = int(cy + petal_w * 0.45 * math.sin(rad))
-        cv2.ellipse(frame, (ox, oy), (petal_w // 2, petal_h // 2),
-                    angle, 0, 360, oc, -1)
+    bloom = max(0.0, min(bloom, 1.0))
 
-    # Inner 3 petals (slightly smaller, rotated 60°)
-    for angle in [60, 180, 300]:
-        rad = math.radians(angle - 90)
-        inner_scale = 0.75
-        ox = int(cx + petal_w * 0.3 * math.cos(rad))
-        oy = int(cy + petal_w * 0.3 * math.sin(rad))
-        cv2.ellipse(frame, (ox, oy),
-                    (int(petal_w * inner_scale) // 2, int(petal_h * inner_scale) // 2),
-                    angle, 0, 360, ic, -1)
+    if bloom < 0.28:
+        bud_h = int(petal_h * (0.90 + bloom * 0.25))
+        bud_w = int(petal_w * 0.72)
+        cv2.ellipse(frame, (cx, cy + 2), (max(7, bud_w // 2), max(11, bud_h // 2)), 0, 0, 360, pink_mid, -1)
+        draw_petal(frame, cx - bud_w // 7, cy, int(bud_h * 0.84), int(bud_w * 0.78), -94, pink_outer)
+        draw_petal(frame, cx + bud_w // 8, cy, int(bud_h * 0.88), int(bud_w * 0.78), -86, pink_light)
+        cv2.ellipse(frame, (cx, cy + 1), (max(7, bud_w // 2), max(11, bud_h // 2)), 0, 0, 360, pink_edge, 2)
+        cv2.line(frame, (cx - bud_w // 10, cy - bud_h // 7), (cx, cy - bud_h // 2), pink_light, 2, cv2.LINE_AA)
+        cv2.line(frame, (cx + bud_w // 11, cy - bud_h // 8), (cx, cy - bud_h // 2), pink_light, 2, cv2.LINE_AA)
+        return
 
-    # Centre dot
-    cv2.circle(frame, (cx, cy), max(4, petal_w // 6), (20, 20, 100), -1)
+    open_t = (bloom - 0.28) / 0.72
+    open_t = max(0.0, min(open_t, 1.0))
+
+    outer_length = int(petal_h * (0.92 + 0.25 * open_t))
+    outer_width = int(petal_w * (0.92 + 0.08 * open_t))
+
+    # Back petal gives the tulip its cup shape.
+    draw_petal(frame, cx, cy, int(outer_length * 0.92), int(outer_width * 0.84), -90, pink_edge, tip_curve=0.20)
+
+    # Side petals open gently rather than flaring out too much.
+    side_angle = 12 + 20 * open_t
+    draw_petal(frame, cx - int(outer_width * 0.10), cy + int(outer_length * 0.04), int(outer_length * 0.98), int(outer_width * 0.92), -104 + side_angle, pink_mid, tip_curve=0.21)
+    draw_petal(frame, cx + int(outer_width * 0.08), cy + int(outer_length * 0.04), int(outer_length * 0.98), int(outer_width * 0.92), -76 - side_angle, pink_outer, tip_curve=0.21)
+
+    # Front petal stays dominant, like the photo.
+    front_open = 0.08 + 0.10 * open_t
+    draw_petal(frame, cx, cy + int(outer_length * 0.03), int(outer_length * 1.02), int(outer_width * 0.98), -90, pink_light, tip_curve=front_open)
+
+    # A smaller top petal becomes visible only as it opens.
+    top_open = 6 + 18 * open_t
+    draw_petal(frame, cx + int(outer_width * 0.01), cy - int(outer_length * 0.14), int(outer_length * 0.70), int(outer_width * 0.62), -90 - top_open, pink_light, tip_curve=0.14)
+
+    # Inner highlight and center.
+    cv2.ellipse(frame, (cx, cy + int(outer_length * 0.05)), (max(5, petal_w // 8), max(7, petal_h // 10)), 0, 0, 360, (120, 80, 180), -1)
+    cv2.circle(frame, (cx, cy + int(outer_length * 0.11)), max(3, petal_w // 9), (70, 30, 120), -1)
 
 
 def draw_hand_points(frame, landmarks, frame_w, frame_h):
