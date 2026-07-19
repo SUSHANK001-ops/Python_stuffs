@@ -266,12 +266,6 @@ def draw_tulip(frame, wrist_x, wrist_y, grow, bloom, hand_idx, frame_h):
             cv2.ellipse(frame, (tip_x, tip_y + int(outer_length * 0.08)), (max(5, petal_w // 8), max(7, petal_h // 12)), 0, 0, 360, (135, 85, 195), -1)
             cv2.circle(frame, (tip_x, tip_y + int(outer_length * 0.13)), max(3, petal_w // 10), (85, 35, 120), -1)
 
-
-class Smoother:
-    def __init__(self, alpha, initial=0.0):
-        self.alpha = alpha
-        self.val = initial
-
     def update(self, new_val):
         self.val = self.val * (1 - self.alpha) + new_val * self.alpha
         return self.val
